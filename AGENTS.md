@@ -7,6 +7,15 @@ optional context when explicitly available; a standalone clone must not depend
 on an absent parent checkout. The tree may be dirty; preserve in-progress user
 changes and avoid unrelated edits.
 
+## Project memory
+
+For project intent or handoff context, look up `prismlocal` in the Engineering
+Knowledge System Project Registry and open its Start Here record when you have
+owner-authorized access, or use owner-provided portable context. Continue with
+repository guidance when neither is available. Verify current status against
+source and verification evidence.
+Return material findings and their evidence as a proposed handoff.
+
 ## Native interface risks
 - Hallucinated JNI method signatures — name mangling must match C++ function names exactly
 - Incorrect CMakeLists.txt NDK configuration — ABI targets, C++20 standard, include paths

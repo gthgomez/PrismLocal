@@ -26,6 +26,8 @@ class PromptBuilder(
         private const val DEFAULT_TOKEN_BUDGET = 3_072
         private const val SYSTEM_PROMPT =
             "You are Assistant in a local Android chat. Use the recent conversation for context."
+        private val gemma3OneBHash = HuggingFaceModelCatalog.entries
+            .firstOrNull { it.id == "gemma3_1b_q4km" }?.expectedSha256
 
         internal fun withQuestionMemory(question: String, factLines: String): String =
             if (factLines.isBlank()) question else
@@ -43,13 +45,15 @@ class PromptBuilder(
             memoryContext: String,
             tokenBudget: Int,
             memoryFactLines: String = "",
+            activeModelSha256: String? = null,
         ): List<ChatMessage> {
-            val system = buildString {
-                append(SYSTEM_PROMPT)
-                if (memoryContext.isNotBlank()) {
-                    append("\n\n")
-                    append(memoryContext)
-                }
+            // Gemma folds system text into the first user turn. On this model the
+            // generic introduction can prompt a request for a nonexistent chat log.
+            val system = when {
+                activeModelSha256 != null && activeModelSha256.equals(gemma3OneBHash, ignoreCase = true) ->
+                    memoryContext
+                memoryContext.isBlank() -> SYSTEM_PROMPT
+                else -> "$SYSTEM_PROMPT\n\n$memoryContext"
             }
             val history = transcript.modelVisibleMessages().filter { message ->
                 message.text.isNotBlank() && message.id != activeAssistantTranscriptId
@@ -70,7 +74,7 @@ class PromptBuilder(
                 }
             }
             val messages = ArrayList<ChatMessage>(selected.size + 2)
-            messages += ChatMessage(ChatMessage.ROLE_SYSTEM, system)
+            if (system.isNotBlank()) messages += ChatMessage(ChatMessage.ROLE_SYSTEM, system)
             selected.forEach { message -> messages += message.toChatMessage() }
             messages += ChatMessage(ChatMessage.ROLE_USER, userMessage)
             return messages
@@ -170,6 +174,7 @@ class PromptBuilder(
         memoryContext: String = "",
         tokenBudget: Int = DEFAULT_TOKEN_BUDGET,
         memoryFactLines: String = "",
+        activeModelSha256: String? = null,
     ): List<ChatMessage> = assembleChatMessages(
         newPrompt = newPrompt,
         transcript = transcript,
@@ -177,6 +182,7 @@ class PromptBuilder(
         memoryContext = memoryContext,
         tokenBudget = tokenBudget,
         memoryFactLines = memoryFactLines,
+        activeModelSha256 = activeModelSha256,
     )
 
     // ── Helpers ─────────────────────────────────────────────────────────

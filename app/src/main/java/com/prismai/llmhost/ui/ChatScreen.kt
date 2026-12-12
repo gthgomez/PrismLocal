@@ -99,7 +99,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -111,6 +110,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -324,39 +324,8 @@ fun ChatScreen(
                         var importStatus by remember { mutableStateOf("") }
                         var pendingBenchmarkCsv by remember { mutableStateOf<String?>(null) }
                         var pendingBenchmarkJson by remember { mutableStateOf<String?>(null) }
-                        val scrollFollowPolicy = remember { ScrollFollowPolicy() }
                         val listState = rememberLazyListState()
-                        val bottomAnchorIndex = if (transcript.isEmpty()) 0 else transcript.size
-                        val isAtBottomAnchor by remember(transcript.size) {
-                            derivedStateOf {
-                                transcript.isEmpty() ||
-                                    listState.layoutInfo.visibleItemsInfo.any { item -> item.index == bottomAnchorIndex }
-                            }
-                        }
-                        // scrollFollowPolicy: pin while streaming. Detach only on user-driven
-                        // scroll away from bottom; content growth alone must not clear follow.
-                        var suppressStickDetach by remember { mutableStateOf(false) }
-                        LaunchedEffect(listState, transcript.size) {
-                            snapshotFlow {
-                                val bottomIndex = if (transcript.isEmpty()) 0 else transcript.size
-                                val atBottom = transcript.isEmpty() ||
-                                    listState.layoutInfo.visibleItemsInfo.any { item ->
-                                        item.index == bottomIndex
-                                    }
-                                listState.isScrollInProgress to atBottom
-                            }.collect { (scrolling, atBottom) ->
-                                when {
-                                    atBottom -> scrollFollowPolicy.onUserScrolledToBottom()
-                                    scrolling && !suppressStickDetach -> scrollFollowPolicy.onUserScrolledAway()
-                                }
-                            }
-                        }
-                        val headerCollapsed by remember(transcript.size) {
-                            derivedStateOf {
-                                transcript.isNotEmpty() &&
-                                    (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16)
-                            }
-                        }
+                        val scrollFollowPolicy = rememberTranscriptScroll(listState, currentChatId, transcript.size)
                         val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                             onImportPickerFinished()
                             if (uri == null) {
@@ -537,34 +506,13 @@ fun ChatScreen(
                             }
                         }
 
-                        val activeAssistantTextLength = remember(transcript) {
-                            transcript.lastOrNull { it.role == TranscriptRole.ASSISTANT }?.text?.length ?: 0
-                        }
-                        val generatedTokenCount = generationPerformance?.generatedTokens ?: 0
-
-                        LaunchedEffect(
-                            transcript.size,
-                            isGenerating,
-                            generatedTokenCount,
-                            activeAssistantTextLength,
-                        ) {
-                            if (transcript.isNotEmpty() && scrollFollowPolicy.shouldAutoScroll()) {
-                                suppressStickDetach = true
-                                try {
-                                    listState.scrollToItem(bottomAnchorIndex)
-                                } finally {
-                                    suppressStickDetach = false
-                                }
-                            }
-                        }
-
                         ChatTopBar(
                             runtimeStatus = runtimeStatus,
                             chatTitle = chatSessions.firstOrNull { it.id == currentChatId }?.title,
                             modelName = currentModel,
                             importStatus = importStatus,
                             importState = importState,
-                            collapsed = headerCollapsed,
+                            collapsed = scrollFollowPolicy.headerCollapsed,
                             isShortHeight = isShortHeight,
                             thermalGovernorState = thermalGovernorState,
                             generationPerformance = generationPerformance,
@@ -594,6 +542,7 @@ fun ChatScreen(
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
+                                .nestedScroll(scrollFollowPolicy)
                                 .heightIn(min = minChatHeight)
                                 .fillMaxWidth(),
                             state = listState,
@@ -666,7 +615,10 @@ fun ChatScreen(
                         )
 
                         AnimatedVisibility(
-                            visible = !isAtBottomAnchor && transcript.isNotEmpty(),
+                            visible = scrollFollowPolicy.showJumpToBottom(
+                                hasMessages = transcript.isNotEmpty(),
+                                canScrollForward = listState.canScrollForward,
+                            ),
                             enter = fadeIn(),
                             exit = fadeOut(),
                             modifier = Modifier
@@ -686,12 +638,7 @@ fun ChatScreen(
                                 onClick = {
                                     scrollFollowPolicy.onUserScrolledToBottom()
                                     scope.launch {
-                                        suppressStickDetach = true
-                                        try {
-                                            listState.animateScrollToItem(bottomAnchorIndex)
-                                        } finally {
-                                            suppressStickDetach = false
-                                        }
+                                        listState.animateScrollToItem(transcript.size)
                                     }
                                 },
                                 shape = RoundedCornerShape(999.dp),

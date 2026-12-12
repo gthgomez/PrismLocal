@@ -14,6 +14,8 @@ import org.junit.Test
  */
 class PromptBuilderMessagesTest {
 
+    private val gemmaHash = requireNotNull(HuggingFaceModelCatalog.find("gemma3_1b_q4km")?.expectedSha256)
+
     private fun message(
         id: Long,
         role: TranscriptRole,
@@ -106,6 +108,54 @@ class PromptBuilderMessagesTest {
         assertEquals(ChatMessage.ROLE_SYSTEM, result.first().role)
         assertEquals(ChatMessage.ROLE_USER, result.last().role)
         assertEquals("just this", result.last().content)
+    }
+
+    @Test
+    fun gemmaReceivesJustTheQuestionWithoutAnEmptySystemTurn() {
+        val question = "What is 12 + 7?"
+        val result = PromptBuilder.assembleChatMessages(
+            question, emptyList(), null, "", 4096, activeModelSha256 = gemmaHash,
+        )
+        assertEquals(listOf(ChatMessage(ChatMessage.ROLE_USER, question)), result)
+    }
+
+    @Test
+    fun gemmaKeepsHistoryAndRelevantNotesWithoutTheGenericIntroduction() {
+        val history = listOf(
+            message(1, TranscriptRole.USER, "Where is Paris?"),
+            message(2, TranscriptRole.ASSISTANT, "France."),
+        )
+        val result = PromptBuilder.assembleChatMessages(
+            "How far away is it?", history, null, "Use kilometers.", 4096,
+            memoryFactLines = "Home is Berlin.",
+            activeModelSha256 = gemmaHash.uppercase(),
+        )
+        assertEquals(
+            listOf(
+                ChatMessage(ChatMessage.ROLE_SYSTEM, "Use kilometers."),
+                ChatMessage(ChatMessage.ROLE_USER, "Where is Paris?"),
+                ChatMessage(ChatMessage.ROLE_ASSISTANT, "France."),
+                ChatMessage(ChatMessage.ROLE_USER, "Relevant saved notes for this chat:\nHome is Berlin.\n\nQuestion: How far away is it?"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun qwenAndUnknownModelsKeepTheOriginalSystemText() {
+        val qwenHash = requireNotNull(HuggingFaceModelCatalog.find("qwen25_05b_q4km")?.expectedSha256)
+        for (hash in listOf(qwenHash, null, "", "a".repeat(64))) {
+            val result = PromptBuilder.assembleChatMessages(
+                "Hello", emptyList(), null, "Keep replies short.", 4096, activeModelSha256 = hash,
+            )
+            assertEquals(
+                ChatMessage(
+                    ChatMessage.ROLE_SYSTEM,
+                    "You are Assistant in a local Android chat. Use the recent conversation for context.\n\nKeep replies short.",
+                ),
+                result.first(),
+            )
+        }
     }
 
     @Test

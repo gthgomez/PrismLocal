@@ -325,6 +325,7 @@ class GenerationOrchestrator(
         } else if (benchmarkPreset == null && !agentEnabled) {
             promptBuilder.buildMessages(
                 newPrompt = prompt,
+                activeModelSha256 = uiState.activeModelInfo.value?.sha256,
                 transcript = uiState.transcript.value,
                 activeAssistantTranscriptId = null,
                 memoryContext = memoryContext,

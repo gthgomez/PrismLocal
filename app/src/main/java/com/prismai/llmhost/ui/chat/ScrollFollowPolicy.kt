@@ -72,4 +72,7 @@ class ScrollFollowPolicy : NestedScrollConnection {
     }
 
     fun shouldAutoScroll(): Boolean = following
+
+    internal fun showJumpToBottom(hasMessages: Boolean, canScrollForward: Boolean): Boolean =
+        hasMessages && !following && canScrollForward
 }

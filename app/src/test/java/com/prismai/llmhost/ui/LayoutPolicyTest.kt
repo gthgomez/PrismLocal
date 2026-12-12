@@ -80,4 +80,14 @@ class LayoutPolicyTest {
         p.onLayout(atBottom = false, pastTop = false)
         assertTrue(p.shouldAutoScroll())
     }
+
+    @Test
+    fun jumpButton_onlyAppearsWhenBrowsingEarlierMessages() {
+        val p = ScrollFollowPolicy()
+        assertFalse(p.showJumpToBottom(hasMessages = true, canScrollForward = true))
+        p.onPostScroll(Offset(0f, 24f), Offset.Zero, NestedScrollSource.UserInput)
+        assertFalse("onboarding has no replies", p.showJumpToBottom(hasMessages = false, canScrollForward = true))
+        assertTrue(p.showJumpToBottom(hasMessages = true, canScrollForward = true))
+        assertFalse(p.showJumpToBottom(hasMessages = true, canScrollForward = false))
+    }
 }

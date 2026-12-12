@@ -615,7 +615,10 @@ fun ChatScreen(
                         )
 
                         AnimatedVisibility(
-                            visible = !scrollFollowPolicy.shouldAutoScroll() && listState.canScrollForward,
+                            visible = scrollFollowPolicy.showJumpToBottom(
+                                hasMessages = transcript.isNotEmpty(),
+                                canScrollForward = listState.canScrollForward,
+                            ),
                             enter = fadeIn(),
                             exit = fadeOut(),
                             modifier = Modifier
